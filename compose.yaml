@@ -1,0 +1,70 @@
+# ============================================================================
+# Dev Sandbox — Docker Compose
+# Segurança: non-root, rootfs read-only, cap_drop:ALL, no-new-privileges
+# Persistência: named volume para /home/dev (mise, bash history, configs)
+# Montagens: workspace (rw), .ssh (ro), .aws (ro)
+# ============================================================================
+services:
+  sandbox:
+    build:
+      context: .
+      args:
+        DEV_USER: ${DEV_USER:-dev}
+        DEV_UID: ${DEV_UID:-1000}
+        DEV_GID: ${DEV_GID:-1000}
+
+    container_name: ${COMPOSE_PROJECT_NAME:-dev-sandbox}
+    tty: true
+    stdin_open: true
+    working_dir: /workspace
+
+    env_file:
+      - .env
+    environment:
+      SHELL: /bin/bash
+      TZ: ${TZ:-America/Sao_Paulo}
+      LANG: ${LANG:-en_US.UTF-8}
+      LC_ALL: ${LC_ALL:-en_US.UTF-8}
+
+    # ── Volumes ────────────────────────────────────────────────────────────
+    volumes:
+      # Projetos do host (read-write)
+      - ${WORKSPACE_ROOT:-${HOME}/projects}:/workspace:cached
+      # Home persistente (mise, bash history, configs sobrevivem a restart)
+      - sandbox-home:/home/${DEV_USER:-dev}
+      # Credenciais (read-only)
+      - ${HOME}/.ssh:/home/${DEV_USER:-dev}/.ssh:ro
+      - ${HOME}/.aws:/home/${DEV_USER:-dev}/.aws:ro
+
+    # ── Segurança ──────────────────────────────────────────────────────────
+    security_opt:
+      - "no-new-privileges:true"       # Bloqueia escalação via setuid
+
+    cap_drop:
+      - ALL                            # Remove todas as capabilities
+
+    cap_add:
+      - CHOWN                          # Mudar ownership de arquivos
+      - DAC_OVERRIDE                   # Bypass de permissão de arquivos
+      - FOWNER                         # Bypass de ownership check
+      - SETUID                         # Binários setuid (necessário para
+      - SETGID                         #   alguns processos internos)
+      - SYS_PTRACE                     # Debuggers (gdb, strace, dlv)
+      - NET_RAW                        # Ping, raw sockets
+
+    # ── Filesystem ─────────────────────────────────────────────────────────
+    read_only: true                    # Rootfs imutável
+    tmpfs:
+      - /tmp:size=256M,noexec,nosuid   # /tmp em RAM, sem exec
+
+    # ── Recursos ───────────────────────────────────────────────────────────
+    deploy:
+      resources:
+        limits:
+          cpus: ${DEV_CPUS:-2}
+          memory: ${DEV_MEMORY:-4G}
+
+    command: ["sleep", "infinity"]
+
+volumes:
+  sandbox-home:
